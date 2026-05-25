@@ -965,3 +965,139 @@ Inicio
 **Zona horaria:** Las fechas en los responses vienen en formato ISO 8601 (`2024-06-15T10:30:00.000Z`). Para mostrar en UI, parsear localmente. El campo `FDESCRITA` ya viene formateado en español para mostrar directamente.
 
 **Refresco post-acción:** Después de agendar, cancelar, agregar o salir de lista de espera, siempre recargar `CITAS_PACIENTE` y `CITAS_EN_LISTA_ESPERA` para mantener el estado sincronizado.
+
+---
+
+## Tablas involucradas en el flujo
+
+Referencia del modelo de datos Qrystalos que respalda este API. Útil para diagnóstico, validaciones y entender la semántica de cada campo.
+
+---
+
+### AFI — Afiliados / Pacientes
+
+Maestro de pacientes. Es la tabla central del sistema: referenciada por más de 43 tablas.
+
+| Campo | Descripción |
+|---|---|
+| `IDAFILIADO` | PK. Identificador único del afiliado. |
+| `NOMBREAFI` | Nombre completo del paciente. |
+| `TIPO_DOC` | Tipo de documento de identidad (CC, TI, CE, PA, etc.). |
+| `DOCIDAFILIADO` | Número de documento. Usado en el login del paciente. |
+| `EMAIL` | Correo electrónico. Destino del OTP de autenticación. |
+| `CELULAR` | Celular. Usado para OTP vía SMS / WhatsApp (procesado en servidor). |
+| `IDPLAN` | FK → PLN. Plan de salud principal del afiliado. |
+| `ESTADO` | Estado del afiliado (activo / inactivo). |
+| `VIA_COMUNICA` | Canal de comunicación preferido (email, SMS, WhatsApp). |
+
+---
+
+### CIT — Citas médicas
+
+Tabla transaccional de citas. Cada fila es una cita agendada, vigente o en historial.
+
+| Campo | Descripción |
+|---|---|
+| `CONSECUTIVO` | PK. Identificador único de la cita. |
+| `IDAFILIADO` | FK → AFI. Paciente de la cita. |
+| `IDMEDICO` | FK → MED. Profesional de salud asignado. |
+| `IDSEDE` | FK → SED. Sede donde se atiende. |
+| `IDPLAN` | FK → PLN. Convenio / plan con el que se agenda. |
+| `IDEMEDICA` | FK → MES. Especialidad de la cita. |
+| `IDSERVICIO` | FK → SER. Servicio prestado. |
+| `FECHA` | Fecha y hora de la cita. |
+| `ESTADO` | Estado de la cita (activa, cancelada, etc.). |
+| `CUMPLIDA` | Indicador de si la cita fue atendida. |
+| `CUMPLIDA_NUM` | `1` = cita atendida. Usado para calcular `DIAS_REAGENDA`. |
+| `WEB` | Bit. `1` si la cita fue agendada desde autoagenda web. |
+| `DURACION` | Duración de la cita en minutos. |
+
+---
+
+### CITCI — Cancelaciones de citas
+
+Archivo histórico de citas canceladas. Las cancelaciones nunca se eliminan de esta tabla.
+
+| Campo | Descripción |
+|---|---|
+| `CONSECUTIVOCAN` | PK. ID de la cancelación. |
+| `CONSECUTIVO` | FK → CIT. Consecutivo original de la cita cancelada. |
+| `IDAFILIADO` | FK → AFI. Paciente. |
+| `FECHA_ANU` | Fecha y hora de la cancelación. |
+| `IDCAUSAL` | Código de causal de cancelación. |
+| `RAZON` | Motivo textual de la cancelación. |
+| `VALORMULTA` | Valor de multa si aplica por cancelación tardía. |
+
+---
+
+### MED — Profesionales de salud
+
+Maestro de médicos, enfermeros y demás profesionales que prestan servicios en la clínica.
+
+| Campo | Descripción |
+|---|---|
+| `IDMEDICO` | PK. Identificador único del profesional. |
+| `NOMBRE` | Nombre completo del profesional. |
+| `IDEMEDICA` | FK → MES. Especialidad principal del profesional. |
+| `ESTADO` | Estado del profesional (activo / inactivo). |
+| `AGENDAWEB` | Bit. `1` = el profesional aparece en autoagenda web. Solo estos se retornan en `LISTAR_MEDICOS`. |
+| `TOPEPACIENTES` | Número máximo de pacientes por jornada. |
+| `MINUTOSCAMBIO` | Minutos de cambio / preparación entre citas. |
+
+---
+
+### MES — Especialidades médicas
+
+Catálogo de especialidades médicas disponibles. Tabla maestra sin dependencias de salida.
+
+| Campo | Descripción |
+|---|---|
+| `IDEMEDICA` | PK. Identificador único de la especialidad. |
+| `DESCRIPCION` | Nombre de la especialidad (ej: Medicina General, Pediatría). |
+| `ESTADO` | Estado (activa / inactiva). |
+| `NDIASPVEZ` | Número de días antes de repetir una cita de primera vez. |
+| `NUMCIT` | Número máximo de citas simultáneas en esa especialidad. |
+
+---
+
+### PLN — Planes / Convenios
+
+Planes de salud o convenios vigentes. Define el esquema de cobertura del afiliado.
+
+| Campo | Descripción |
+|---|---|
+| `IDPLAN` | PK. Identificador del plan. |
+| `DESCPLAN` | Nombre descriptivo del plan. |
+| `IDTERCERO` | FK → TER. Aseguradora / EPS / prepagada a la que pertenece. |
+| `RAZONSOCIAL` | Razón social del tercero (se obtiene vía JOIN). |
+| `ESTADO` | Estado del plan. |
+| `PARTICULAR` | Bool. Si `true`, el plan es particular: mostrar precio estimado al agendar. |
+
+---
+
+### SED — Sedes
+
+Sedes físicas o clínicas donde se prestan los servicios.
+
+| Campo | Descripción |
+|---|---|
+| `IDSEDE` | PK. Identificador único de la sede. |
+| `DESCRIPCION` | Nombre descriptivo de la sede (ej: Sede Principal - Calle 123). |
+| `DIRECCION` | Dirección física. |
+| `CIUDAD` | Ciudad. |
+| `TELEFONOS` | Teléfonos de contacto de la sede. |
+
+---
+
+### SER — Servicios
+
+Catálogo de servicios clínicos que la institución vende / presta. Cada cita tiene al menos un servicio asociado.
+
+| Campo | Descripción |
+|---|---|
+| `IDSERVICIO` | PK. Identificador único del servicio. |
+| `DESCSERVICIO` | Nombre del servicio (ej: Consulta de Primera Vez, ECG). |
+| `IDEMEDICA` | FK → MES. Especialidad a la que pertenece el servicio. |
+| `DURACIONCITA` | Duración estándar en minutos. Si se seleccionan múltiples servicios, sumar las duraciones. |
+| `DIAS_REAGENDA` | Días mínimos que deben pasar desde la última cita **atendida** para poder reagendar este servicio. `0` = sin restricción. |
+| `ESTADO` | Estado del servicio (activo / inactivo). |
